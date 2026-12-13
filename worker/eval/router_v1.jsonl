@@ -1,0 +1,40 @@
+{"text": "hi", "tools": [], "route": "fast"}
+{"text": "good morning!", "tools": [], "route": "fast"}
+{"text": "ok thanks", "tools": [], "route": "fast"}
+{"text": "haan theek hai", "tools": [], "route": "fast"}
+{"text": "and tomorrow?", "tools": [], "route": "fast"}
+{"text": "same for him", "tools": [], "route": "fast"}
+{"text": "lol 😂", "tools": [], "route": "fast"}
+{"text": "kya haal hai", "tools": [], "route": "fast"}
+{"text": "what time is it", "tools": ["get_time"], "route": "fast"}
+{"text": "abhi kitne baje hain?", "tools": ["get_time"], "route": "fast"}
+{"text": "what's the date today", "tools": ["get_time"], "route": "fast"}
+{"text": "aaj ki tareekh kya hai", "tools": ["get_time"], "route": "fast"}
+{"text": "which day is it", "tools": ["get_time"], "route": "fast"}
+{"text": "is it late already?", "tools": ["get_time"], "route": "fast"}
+{"text": "note: buy milk", "tools": ["save_note"], "route": "fast"}
+{"text": "remember that the wifi password is on the fridge", "tools": ["save_note"], "route": "fast"}
+{"text": "save this: dentist on friday 5pm", "tools": ["save_note"], "route": "fast"}
+{"text": "yaad rakhna, mummy ka birthday 12 march", "tools": ["save_note"], "route": "fast"}
+{"text": "jot down: call the plumber", "tools": ["save_note"], "route": "fast"}
+{"text": "what did i say about milk", "tools": ["memory_search"], "route": "fast"}
+{"text": "search my notes for plumber", "tools": ["memory_search"], "route": "fast"}
+{"text": "did i save the wifi password?", "tools": ["memory_search"], "route": "fast"}
+{"text": "dentist wala note yaad hai?", "tools": ["memory_search"], "route": "fast"}
+{"text": "when was the dentist again", "tools": ["memory_search"], "route": "fast"}
+{"text": "explain how compound interest works", "tools": [], "route": "heavy"}
+{"text": "write a polite email declining the meeting", "tools": [], "route": "heavy"}
+{"text": "compare iphone and pixel cameras", "tools": [], "route": "heavy"}
+{"text": "debug this: ```def f(x): return x +```", "tools": [], "route": "heavy"}
+{"text": "why is the sky blue", "tools": [], "route": "heavy"}
+{"text": "plan a 3 day trip to jaipur", "tools": [], "route": "heavy"}
+{"text": "mujhe samjhao ki inflation kya hota hai", "tools": [], "route": "heavy"}
+{"text": "summarize what we discussed", "tools": [], "route": "heavy"}
+{"text": "draft a reply saying I'll be late, and note that I owe him lunch", "tools": ["save_note"], "route": "heavy"}
+{"text": "what's the time in my notes for the dentist", "tools": ["memory_search"], "route": "fast"}
+{"text": "I don't have time for this", "tools": [], "route": "fast"}
+{"text": "noted, thanks", "tools": [], "route": "fast"}
+{"text": "save me a seat lol", "tools": [], "route": "fast"}
+{"text": "[image]", "tools": [], "route": "heavy", "media": true}
+{"text": "what's in this photo?", "tools": [], "route": "heavy", "media": true}
+{"text": "voice note", "tools": [], "route": "heavy", "media": true}

@@ -1,0 +1,16 @@
+[project]
+name = "clawcore-worker"
+version = "0.1.0"
+description = "ClawCore agent worker (asyncio, NDJSON over stdio)"
+requires-python = ">=3.11"
+dependencies = []  # core is stdlib-only
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=2.20,<3"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC"]

@@ -1,0 +1,50 @@
+# ClawCore configuration template. Copy to config/clawcore.toml and edit.
+# Contains no secrets: model credentials come from the environment
+# (ANTHROPIC_API_KEY, or `ant auth login`), never from this file.
+
+[gateway]
+data_dir = ""                 # "" = platform default (%LOCALAPPDATA%\ClawCore, ~/.local/share/ClawCore)
+log_level = "info"            # error | warn | info | debug (message text is never logged)
+# Only these chats may talk to the assistant. Everything else is rejected.
+# `clawcore pair` prints your own "message yourself" chat ID.
+allowed_chats = ["wa:<YOUR_NUMBER>@s.whatsapp.net"]
+debounce_ms = 1500            # wait for more messages before replying
+debounce_max_ms = 5000        # hard cap: typing can extend the wait up to this
+turn_timeout_ms = 120000      # a turn is cancelled after this
+approval_ttl_secs = 300       # approval requests expire after this
+tool_exec_timeout_ms = 30000  # an approved action reports "outcome unknown" after this
+ready_timeout_ms = 15000      # children must report ready within this
+max_restarts = 5              # circuit breaker: more restarts than this ...
+restart_window_secs = 300     # ... within this window stops restarting that child
+dedup_retention_days = 7
+
+[bridge]
+command = ["../bin/clawcore-bridge"]
+adapter = "whatsapp"          # "sim" for development
+media_retention_hours = 24    # downloaded media is deleted after this (and after each turn)
+max_media_bytes = 20971520
+
+[worker]
+# For the anthropic provider, run `uv sync --extra anthropic` in worker/ and use that venv:
+#   command = ["../worker/.venv/Scripts/python", "-m", "clawcore_worker"]   (Windows)
+#   command = ["../worker/.venv/bin/python", "-m", "clawcore_worker"]       (Linux/macOS)
+command = ["python", "-m", "clawcore_worker"]
+cwd = "../worker"
+provider = "anthropic"        # "fake" for offline testing
+fast_model = "claude-opus-5-5"
+fast_effort = "low"           # fast route: short chat replies
+heavy_model = "claude-opus-5-5"
+heavy_effort = "medium"       # heavy route: long / analytical / media messages
+refusal_fallback = true       # server-side fallback on refusals (Opus/Fable/Sonnet 5.5 family)
+model_timeout_secs = 60
+tool_timeout_secs = 10
+max_tool_iterations = 4
+max_tools_per_turn = 3
+history_turns = 8
+history_chars = 6000
+summary_chars = 1500
+memory_retention_days = 90
+progress_after_secs = 3.0
+# Default-deny: only listed tools exist. save_note is a mock WRITE tool that
+# always requires approval; leave it out to run read-only.
+enabled_tools = ["get_time", "memory_search"]

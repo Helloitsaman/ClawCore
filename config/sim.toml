@@ -1,0 +1,20 @@
+# Simulator configuration: no WhatsApp account, no API key, no network.
+# Run with: python scripts/dev.py run
+[gateway]
+data_dir = "../.data/sim"          # relative to this file; kept out of your real data dir
+log_level = "info"
+allowed_chats = ["sim:me", "sim:other"]
+debounce_ms = 800
+debounce_max_ms = 3000
+turn_timeout_ms = 20000
+approval_ttl_secs = 300
+
+[bridge]
+command = ["../bin/clawcore-bridge"]
+adapter = "sim"
+
+[worker]
+command = ["python", "-m", "clawcore_worker"]   # use "python3" on Linux/macOS if needed
+cwd = "../worker"
+provider = "fake"
+enabled_tools = ["get_time", "memory_search", "save_note"]   # save_note is the mock WRITE tool
