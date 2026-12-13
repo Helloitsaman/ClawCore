@@ -78,6 +78,18 @@ Status: ✅ done and verified by an automated test · 🟡 implemented, needs ma
 - ✅ Clean-checkout simulator path: `python scripts/dev.py test` builds and runs everything with no credentials.
 - ❌ Platform packaging (installer/service) is not done. Deliberately foreground-only for now, per the brief.
 
+## Desktop UI (docs/UI.md)
+- ✅ A new user can launch the UI, see missing prerequisites with fixes, and run the simulator with no account or key. Covered by UI tests, including the real-gateway integration test.
+- ✅ Anthropic key: masked entry, saved only to Windows Credential Manager, status shown without the key, replace and remove, opt-in check over stdin. UI tests include a real Credential Manager round trip.
+- ✅ No secret in config, logs, argv or diagnostics. Key-shaped config is refused; logs and bundles are scrubbed; the bundle masks chat IDs (UI tests).
+- ✅ The resumable wizard never marks setup complete without `check-config` passing and, in WhatsApp mode, a completed pairing (UI tests).
+- ✅ Allowlist edits are validated. The paired account is added only after explicit confirmation, and non-allowlisted chats are still rejected (UI integration test).
+- ✅ The UI cannot approve actions or enable unregistered tools. WRITE tools need confirmation to enable (UI tests).
+- ✅ Start, stop and restart reflect the real process state; start failures (e.g. another instance running) are reported in plain language. Fake and real lifecycle tests.
+- ✅ Simulator and existing CLI keep working (`dev.py test`: e2e plus all unit suites).
+- 🟡 **QR pairing with a real phone.** The flow is tested with a fake pairing process, and the bridge's QR matrix has a Go unit test. Scanning a real code needs your phone.
+- ⏳ UI packaging, macOS/Linux secret stores, and a UI attaching to a background service.
+
 ## Measured service figures (simulator, fake provider, Ryzen 5 7520U, Windows 11, debug builds)
 - Gateway-measured IPC + worker round trip: p50 3 ms, p95 4 ms.
 - Console → reply wall clock with debounce 0: p50 15.5 ms, p95 20.7 ms.

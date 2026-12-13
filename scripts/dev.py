@@ -5,6 +5,7 @@
   python scripts/dev.py check    format check + lint for all three components
   python scripts/dev.py test     unit tests for all three + end-to-end simulator tests
   python scripts/dev.py run      build, then start the simulator (config/sim.toml)
+  python scripts/dev.py ui       start the desktop UI (setup wizard, simulator, controls)
   python scripts/dev.py fmt      apply formatters
 
 Needs cargo, go and uv (for ruff) on PATH; ~/.cargo/bin is also searched.
@@ -51,12 +52,15 @@ def check() -> None:
     sh(tool("go"), "vet", "./...", cwd=ROOT / "bridge")
     sh(tool("uvx"), "ruff", "format", "--check", ".", cwd=ROOT / "worker")
     sh(tool("uvx"), "ruff", "check", ".", cwd=ROOT / "worker")
+    sh(tool("uvx"), "ruff", "format", "--check", ".", cwd=ROOT / "ui")
+    sh(tool("uvx"), "ruff", "check", ".", cwd=ROOT / "ui")
 
 
 def fmt() -> None:
     sh(tool("cargo"), "fmt", cwd=ROOT / "gateway")
     sh(tool("gofmt"), "-w", ".", cwd=ROOT / "bridge")
     sh(tool("uvx"), "ruff", "format", ".", cwd=ROOT / "worker")
+    sh(tool("uvx"), "ruff", "format", ".", cwd=ROOT / "ui")
 
 
 def test() -> None:
@@ -68,6 +72,7 @@ def test() -> None:
     sh(worker_py, "-m", "unittest", "discover", "-s", "tests", "-t", ".", cwd=ROOT / "worker")
     sh(sys.executable, "eval/eval_router.py", cwd=ROOT / "worker")
     sh(sys.executable, "-m", "unittest", "discover", "-s", "tests/e2e", "-v")
+    sh(sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", cwd=ROOT / "ui")
 
 
 def run() -> None:
@@ -78,8 +83,14 @@ def run() -> None:
         sys.exit(130)
 
 
+def ui() -> None:
+    if not GATEWAY_BIN.exists():
+        print("ClawCore is not built yet; the UI's Setup screen has a Build button.")
+    sys.exit(subprocess.call([sys.executable, "-m", "clawcore_ui"], cwd=ROOT / "ui"))
+
+
 if __name__ == "__main__":
-    cmds = {"build": build, "check": check, "test": test, "run": run, "fmt": fmt}
+    cmds = {"build": build, "check": check, "test": test, "run": run, "fmt": fmt, "ui": ui}
     if len(sys.argv) != 2 or sys.argv[1] not in cmds:
         sys.exit(__doc__)
     cmds[sys.argv[1]]()

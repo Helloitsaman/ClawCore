@@ -101,3 +101,39 @@ sorted keys, no whitespace and UTF-8 without `\u` escaping of non-ASCII. Rust
 (`serde_json`) and Python (`json.dumps(sort_keys=True, separators=(",",":"),
 ensure_ascii=False)`) share a test vector. Tool args are restricted to strings and
 integers, so float formatting differences cannot arise.
+
+## Control channel (UI ↔ gateway)
+
+`clawcore run --control` replaces the human simulator console with NDJSON on the gateway's own stdin/stdout. Only the parent process that started the gateway (the desktop UI) holds these pipes; nothing listens on a socket or named pipe. stderr keeps the normal JSON logs.
+
+Parent → gateway (stdin), one JSON object per line:
+
+| type | fields | effect |
+|---|---|---|
+| `console` | `line` | the same input as the simulator console (`hello`, `@other hi`, `^yes`, `approve CODE`, …); sim adapter only, else `control.error` |
+| `shutdown` | | graceful shutdown (EOF does the same) |
+
+Invalid lines are logged (`control_invalid`) and ignored. There is no command to approve, allowlist or run tools: approvals only come from chat messages through the normal gate.
+
+Gateway → parent (stdout), envelopes `{version:1, type, timestamp, payload}`:
+
+| type | payload |
+|---|---|
+| `status` | the `status.json` content, sent every second: `children.{bridge,worker}.{state,restarts,pid}`, `chats`, `active_turns`, `link.{state,account}` |
+| `sim.outbound` | `chat_id`, `text`: a simulator reply (shown in the UI's chat window, never logged) |
+| `control.error` | `message` |
+
+`link.state` is the last `bridge.status` state (`connected`, `disconnected`, `pairing_required`, `logged_out`, `replaced`), or `simulator`. `account` is the linked account's own chat ID, reported by the bridge on `connected`.
+
+## Pairing events (`clawcore pair --json`)
+
+The gateway runs the bridge with `--pair --events` and inherits stdio, so these come from the bridge on stdout:
+
+| type | payload |
+|---|---|
+| `pair.qr` | `rows` (QR modules as strings of `1`/`0`; the UI adds the quiet zone), `timeout_secs` |
+| `pair.syncing` | linked; first sync in progress |
+| `pair.linked` | `account`: the linked account's chat ID |
+| `pair.failed` | `reason` |
+
+In events mode, the bridge does not print the QR code to stderr, so the short-lived pairing code never reaches a log.

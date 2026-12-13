@@ -1,6 +1,7 @@
 # ClawCore configuration template. Copy to config/clawcore.toml and edit.
-# Contains no secrets: model credentials come from the environment
-# (ANTHROPIC_API_KEY, or `ant auth login`), never from this file.
+# Contains no secrets: model credentials come from ANTHROPIC_API_KEY, else
+# Windows Credential Manager (saved by the desktop UI), else `ant auth login`;
+# never from this file. The desktop UI (python scripts/dev.py ui) can write this file for you.
 
 [gateway]
 data_dir = ""                 # "" = platform default (%LOCALAPPDATA%\ClawCore, ~/.local/share/ClawCore)
@@ -30,7 +31,9 @@ max_media_bytes = 20971520
 #   command = ["../worker/.venv/bin/python", "-m", "clawcore_worker"]       (Linux/macOS)
 command = ["python", "-m", "clawcore_worker"]
 cwd = "../worker"
-provider = "anthropic"        # "fake" for offline testing
+provider = "anthropic"        # anthropic | openai_compatible | fake
+api_profile = "anthropic"     # credential profile, e.g. openai, openrouter, gemini, custom
+api_base_url = ""              # OpenAI-compatible base URL, e.g. https://api.openai.com/v1
 fast_model = "claude-opus-5-5"
 fast_effort = "low"           # fast route: short chat replies
 heavy_model = "claude-opus-5-5"

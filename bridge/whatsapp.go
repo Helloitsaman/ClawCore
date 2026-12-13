@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,6 +24,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 	_ "modernc.org/sqlite" // pure-Go driver: no cgo toolchain needed
+	"rsc.io/qr"
 )
 
 type WhatsAppAdapter struct {
@@ -166,7 +168,7 @@ func (w *WhatsAppAdapter) onEvent(evt any) {
 			}
 		}
 	case *events.Connected:
-		out.Emit("bridge.status", "", map[string]any{"state": "connected"})
+		out.Emit("bridge.status", "", map[string]any{"state": "connected", "account": accountChat(w.client)})
 	case *events.Disconnected:
 		out.Emit("bridge.status", "", map[string]any{"state": "disconnected"})
 	case *events.LoggedOut:
@@ -244,36 +246,132 @@ func (w *WhatsAppAdapter) onMessage(ctx context.Context, v *events.Message) {
 }
 
 // runPairing links a new device by QR code. Interactive; writes to stderr only.
-func runPairing(opts Options) error {
+// accountChat is the linked account's own ("message yourself") chat ID.
+func accountChat(cli *whatsmeow.Client) string {
+	if cli == nil || cli.Store.ID == nil {
+		return ""
+	}
+	return "wa:" + cli.Store.ID.ToNonAD().String()
+}
+
+// qrRows renders a pairing code as rows of '1' (dark) and '0' (light) modules,
+// so a UI can draw it without a QR library. The code is a short-lived link
+// secret: it goes to the parent over stdout only, never to logs.
+func qrRows(code string) ([]string, error) {
+	c, err := qr.Encode(code, qr.L)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]string, c.Size)
+	for y := range c.Size {
+		b := make([]byte, c.Size)
+		for x := range c.Size {
+			b[x] = '0'
+			if c.Black(x, y) {
+				b[x] = '1'
+			}
+		}
+		rows[y] = string(b)
+	}
+	return rows, nil
+}
+
+// runPairing links an account by QR. events=false: human QR on stderr.
+// events=true: pair.qr / pair.linked / pair.failed NDJSON on stdout, nothing
+// sensitive on stderr (the UI keeps stderr as a log).
+func runPairing(opts Options, events bool) error {
+	ctx := context.Background()
+	cli, err := openClient(ctx, opts.DataDir)
+	if err != nil {
+		return err
+	}
+	fail := func(reason string) error {
+		if events {
+			opts.Out.Emit("pair.failed", "", map[string]any{"reason": reason})
+		}
+		return errors.New(reason)
+	}
+	if cli.Store.ID == nil {
+		qrc, err := cli.GetQRChannel(ctx)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if err := cli.Connect(); err != nil {
+			return fail("cannot connect to WhatsApp: " + err.Error())
+		}
+		for evt := range qrc {
+			switch evt.Event {
+			case "code":
+				if events {
+					rows, err := qrRows(evt.Code)
+					if err != nil {
+						cli.Disconnect()
+						return fail(err.Error())
+					}
+					opts.Out.Emit("pair.qr", "", map[string]any{"rows": rows, "timeout_secs": int(evt.Timeout.Seconds())})
+					continue
+				}
+				fmt.Fprintln(os.Stderr, "\nOn your phone: WhatsApp > Settings > Linked devices > Link a device, then scan:")
+				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stderr)
+			case "success":
+				if events {
+					opts.Out.Emit("pair.syncing", "", map[string]any{})
+				} else {
+					fmt.Fprintln(os.Stderr, "Paired. Finishing initial sync...")
+				}
+				time.Sleep(10 * time.Second)
+			default:
+				cli.Disconnect()
+				return fail("pairing ended: " + evt.Event)
+			}
+		}
+		cli.Disconnect()
+	}
+	if cli.Store.ID == nil {
+		return fail("pairing did not complete")
+	}
+	if events {
+		opts.Out.Emit("pair.linked", "", map[string]any{"account": accountChat(cli)})
+		return nil
+	}
+	fmt.Fprintf(os.Stderr, "Linked account chat ID (\"message yourself\"): %s\n", accountChat(cli))
+	fmt.Fprintln(os.Stderr, "Add the chat IDs you want to allow to gateway.allowed_chats, e.g. \"wa:<number>@s.whatsapp.net\".")
+	return nil
+}
+
+// runUnpair logs the device out on WhatsApp's side (so it leaves the phone's
+// Linked devices list) and deletes the local session. If the logout request
+// fails, the local session is still deleted and the user is told to remove the
+// device on the phone.
+func runUnpair(opts Options) error {
 	ctx := context.Background()
 	cli, err := openClient(ctx, opts.DataDir)
 	if err != nil {
 		return err
 	}
 	if cli.Store.ID == nil {
-		qr, err := cli.GetQRChannel(ctx)
-		if err != nil {
-			return err
-		}
-		if err := cli.Connect(); err != nil {
-			return err
-		}
-		for evt := range qr {
-			switch evt.Event {
-			case "code":
-				fmt.Fprintln(os.Stderr, "\nOn your phone: WhatsApp > Settings > Linked devices > Link a device, then scan:")
-				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stderr)
-			case "success":
-				fmt.Fprintln(os.Stderr, "Paired. Finishing initial sync...")
-				time.Sleep(10 * time.Second)
-			default:
-				cli.Disconnect()
-				return fmt.Errorf("pairing ended: %s", evt.Event)
-			}
-		}
-		cli.Disconnect()
+		fmt.Println("no WhatsApp account is linked")
+		return nil
 	}
-	fmt.Fprintf(os.Stderr, "Linked account chat ID (\"message yourself\"): wa:%s\n", cli.Store.ID.ToNonAD().String())
-	fmt.Fprintln(os.Stderr, "Add the chat IDs you want to allow to gateway.allowed_chats, e.g. \"wa:<number>@s.whatsapp.net\".")
+	if err := cli.Connect(); err == nil {
+		if err = cli.Logout(ctx); err == nil {
+			fmt.Println("unlinked: logged out and local session deleted")
+			return nil
+		}
+		slog.Warn("logout_failed", "error", err.Error())
+	}
+	cli.Disconnect()
+	if err := cli.Store.Delete(ctx); err != nil {
+		return fmt.Errorf("could not delete the local session: %w", err)
+	}
+	fmt.Println("local session deleted; WhatsApp could not be reached, so also remove ClawCore under Linked devices on your phone")
 	return nil
+}
+
+func runLinkStatus(opts Options) error {
+	cli, err := openClient(context.Background(), opts.DataDir)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"linked": cli.Store.ID != nil, "account": accountChat(cli)})
 }

@@ -77,3 +77,23 @@ func TestSimInjectEmitsInbound(t *testing.T) {
 		t.Fatalf("unexpected %+v / %+v", a, b)
 	}
 }
+
+func TestQRRowsShape(t *testing.T) {
+	rows, err := qrRows("2@abc,def,ghi,jkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(rows)
+	if n < 21 || (n-21)%4 != 0 {
+		t.Fatalf("unexpected QR size %d", n)
+	}
+	for _, r := range rows {
+		if len(r) != n || strings.Trim(r, "01") != "" {
+			t.Fatalf("bad row %q", r)
+		}
+	}
+	// top-left finder pattern
+	if rows[0][:7] != "1111111" || rows[1][:7] != "1000001" || rows[2][:7] != "1011101" {
+		t.Fatalf("finder pattern missing: %q %q %q", rows[0][:7], rows[1][:7], rows[2][:7])
+	}
+}

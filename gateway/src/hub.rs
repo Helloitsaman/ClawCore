@@ -32,6 +32,8 @@ pub struct Ctx {
     pub turn_timeout: Duration,
     pub exec_timeout: Duration,
     pub approval_ttl_ms: i64,
+    /// turns in flight across all chats (the UI confirms before stopping them)
+    pub active_turns: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Debug, Clone)]
@@ -52,7 +54,15 @@ pub enum ChatIn {
     WorkerDown,
 }
 
-pub async fn run(cfg: Config, config_path: PathBuf, store: Arc<Store>) -> Result<(), String> {
+/// `control`: the caller is a local parent process (the desktop UI). stdin carries
+/// NDJSON control commands and stdout carries NDJSON events instead of the
+/// human simulator console. Only the parent holds these pipes.
+pub async fn run(
+    cfg: Config,
+    config_path: PathBuf,
+    store: Arc<Store>,
+    control: bool,
+) -> Result<(), String> {
     let data = cfg.data_dir();
     let media_dir = cfg.media_dir();
     for d in [data.join("bridge"), data.join("worker"), media_dir.clone()] {
@@ -129,10 +139,12 @@ pub async fn run(cfg: Config, config_path: PathBuf, store: Arc<Store>) -> Result
         turn_timeout: Duration::from_millis(g.turn_timeout_ms),
         exec_timeout: Duration::from_millis(g.tool_exec_timeout_ms),
         approval_ttl_ms: g.approval_ttl_secs as i64 * 1000,
+        active_turns: Default::default(),
     });
     let sim = cfg.bridge.adapter == "sim";
     let (con_tx, mut con_rx) = mpsc::channel::<String>(64);
-    if sim {
+    let console = sim || control;
+    if console {
         // dedicated thread: blocking stdin reads must not hold a runtime worker
         std::thread::spawn(move || {
             for line in std::io::stdin().lines() {
@@ -142,9 +154,11 @@ pub async fn run(cfg: Config, config_path: PathBuf, store: Arc<Store>) -> Result
                 }
             }
         });
-        println!(
-            "ClawCore simulator. Type a message (\"@name text\" for another chat, \"^text\" to reply to the last bot message, /quit to exit)."
-        );
+        if !control {
+            println!(
+                "ClawCore simulator. Type a message (\"@name text\" for another chat, \"^text\" to reply to the last bot message, /quit to exit)."
+            );
+        }
     } else {
         drop(con_tx);
     }
@@ -154,13 +168,17 @@ pub async fn run(cfg: Config, config_path: PathBuf, store: Arc<Store>) -> Result
         allowed: g.allowed_chats.clone(),
         chats: HashMap::new(),
         last_out: HashMap::new(),
+        control,
+        sim,
+        link: json!({"state": if sim { "simulator" } else { "starting" }}),
     };
     let status_path = data.join("status.json");
-    let mut status_tick = tokio::time::interval(Duration::from_secs(5));
+    let mut status_tick = tokio::time::interval(Duration::from_secs(if control { 1 } else { 5 }));
     loop {
         tokio::select! {
             Some((name, ev)) = ev_rx.recv() => hub.on_child(name, ev),
-            line = con_rx.recv(), if sim => match line {
+            line = con_rx.recv(), if console => match line {
+                Some(l) if control => if !hub.on_control(&l) { break },
                 Some(l) if l.trim() == "/quit" => break,
                 Some(l) => hub.on_console(&l),
                 None => break,
@@ -185,9 +203,47 @@ struct Hub {
     allowed: Vec<String>,
     chats: HashMap<String, mpsc::Sender<ChatIn>>,
     last_out: HashMap<String, String>,
+    control: bool,
+    sim: bool,
+    /// last bridge link status (no secrets: state and the linked account's chat ID)
+    link: Value,
 }
 
 impl Hub {
+    /// One NDJSON event to the controlling parent. Unused outside control mode.
+    fn emit(&self, kind: &str, payload: Value) {
+        if self.control {
+            let mut v = json!({"version": 1, "type": kind, "timestamp": now_ms()});
+            v["payload"] = payload;
+            println!("{v}");
+        }
+    }
+
+    /// Control commands from the parent process. Returns false to shut down.
+    fn on_control(&mut self, line: &str) -> bool {
+        let v: Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(_) => {
+                warn!("control_invalid");
+                return true;
+            }
+        };
+        match v["type"].as_str() {
+            Some("shutdown") => return false,
+            Some("console") if self.sim => {
+                if let Some(l) = v["line"].as_str() {
+                    self.on_console(l);
+                }
+            }
+            Some("console") => self.emit(
+                "control.error",
+                json!({"message": "the simulator console needs bridge.adapter = \"sim\""}),
+            ),
+            _ => warn!("control_unknown"),
+        }
+        true
+    }
+
     fn chat(&mut self, chat: &str) -> &mpsc::Sender<ChatIn> {
         self.chats.entry(chat.to_string()).or_insert_with(|| {
             let (tx, rx) = mpsc::channel(256);
@@ -276,10 +332,18 @@ impl Hub {
                 if let Some(m) = env.str("message_id") {
                     self.last_out.insert(chat.clone(), m.to_string());
                 }
-                println!("[{chat}] bot: {}", env.str("text").unwrap_or(""));
+                if self.control {
+                    self.emit(
+                        "sim.outbound",
+                        json!({"chat_id": chat, "text": env.str("text").unwrap_or("")}),
+                    );
+                } else {
+                    println!("[{chat}] bot: {}", env.str("text").unwrap_or(""));
+                }
             }
             "bridge.status" => {
                 let state = env.str("state").unwrap_or("");
+                self.link = json!({"state": state, "account": env.str("account")});
                 if state == "pairing_required" {
                     error!("bridge_not_paired", "hint" => "run `clawcore pair` to link a WhatsApp account");
                 } else {
@@ -355,7 +419,14 @@ impl Hub {
             p["text"] = json!(text);
         }
         if !self.ctx.bridge.send(Envelope::new("sim.inject", None, p)) {
-            println!("(bridge is not running)");
+            if self.control {
+                self.emit(
+                    "control.error",
+                    json!({"message": "the bridge is not running"}),
+                );
+            } else {
+                println!("(bridge is not running)");
+            }
         }
     }
 
@@ -366,11 +437,14 @@ impl Hub {
             "updated_at_ms": now_ms(),
             "children": {"bridge": child(&self.ctx.bridge), "worker": child(&self.ctx.worker)},
             "chats": self.chats.len(),
+            "active_turns": self.ctx.active_turns.load(std::sync::atomic::Ordering::Relaxed),
+            "link": self.link,
         });
         let tmp = path.with_extension("tmp");
         if std::fs::write(&tmp, s.to_string()).is_ok() {
             let _ = std::fs::rename(&tmp, path);
         }
+        self.emit("status", s);
     }
 }
 
@@ -537,6 +611,9 @@ impl Chat {
             return;
         }
         self.presence("composing");
+        self.ctx
+            .active_turns
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.active = Some(Active {
             turn_id,
             started: now,
@@ -764,6 +841,9 @@ impl Chat {
     /// recorded, queued messages released into a fresh debounce window.
     fn finish(&mut self, a: Active, status: &str, route: &str, model_ms: i64, tool_ms: i64) {
         self.presence("paused");
+        self.ctx
+            .active_turns
+            .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         self.cleanup_media(&a.media);
         let worker_ms = a.started.elapsed().as_millis() as i64;
         self.ctx.store.record_turn(&TurnMetric {

@@ -5,3 +5,6 @@
 /worker/.venv/
 __pycache__/
 *.pyc
+/config/.pairing.toml
+/config/.*.candidate.toml
+/config/clawcore.toml.bak

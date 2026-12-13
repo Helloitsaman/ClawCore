@@ -21,6 +21,8 @@ class WorkerConfig:
     heavy_model: str = "claude-opus-5-5"
     heavy_effort: str = "medium"
     refusal_fallback: bool = True
+    api_profile: str = "anthropic"
+    api_base_url: str = ""
     max_output_tokens: int = 4096
     model_timeout_secs: float = 60.0
     tool_timeout_secs: float = 10.0
@@ -54,8 +56,10 @@ def load(path: Path) -> WorkerConfig:
     cfg = WorkerConfig(**section)
     ttl = int(data.get("gateway", {}).get("approval_ttl_secs", 300))
     cfg.proposal_ttl_secs = max(cfg.proposal_ttl_secs, ttl + 60)
-    if cfg.provider not in ("fake", "anthropic"):
-        raise ValueError("worker.provider must be 'fake' or 'anthropic'")
+    if cfg.provider not in ("fake", "anthropic", "openai_compatible"):
+        raise ValueError("worker.provider must be 'fake', 'anthropic', or 'openai_compatible'")
+    if cfg.provider == "openai_compatible" and not cfg.api_base_url:
+        raise ValueError("worker.api_base_url is required for openai_compatible")
     if {cfg.fast_effort, cfg.heavy_effort} - EFFORTS:
         raise ValueError(f"worker effort must be one of {sorted(EFFORTS)}")
     if not (1 <= cfg.max_tool_iterations <= 10 and 0 <= cfg.max_tools_per_turn <= 8):

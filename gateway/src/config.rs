@@ -143,8 +143,8 @@ impl Config {
         if self.bridge.command.is_empty() || self.worker.command.is_empty() {
             return Err("bridge.command and worker.command must not be empty".into());
         }
-        if !["fake", "anthropic"].contains(&self.worker.provider.as_str()) {
-            return Err("worker.provider must be \"fake\" or \"anthropic\"".into());
+        if !["fake", "anthropic", "openai_compatible"].contains(&self.worker.provider.as_str()) {
+            return Err("worker.provider must be fake, anthropic, or openai_compatible".into());
         }
         Ok(())
     }

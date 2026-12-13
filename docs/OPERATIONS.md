@@ -5,11 +5,11 @@
 1. Prerequisites: Rust ≥ 1.89, Go ≥ 1.26, Python ≥ 3.11 and `uv`. A C compiler is needed for bundled SQLite in Rust (MSVC Build Tools on Windows, `cc` elsewhere). Go needs no cgo.
 2. Build: `python scripts/dev.py build`. This produces `gateway/target/debug/clawcore` and `bin/clawcore-bridge`. Use `cargo build --release` for a release gateway and point to it directly.
 3. Configure: `cp config/clawcore.example.toml config/clawcore.toml`, then edit `allowed_chats` and the worker command. `clawcore check-config` validates the file and prints the data dir.
-4. Model credentials (anthropic provider): run `ant auth login`, or set `ANTHROPIC_API_KEY` in the environment that starts the gateway. Then run `uv sync --extra anthropic` in `worker/` and set `worker.command` to `worker/.venv/...python`. The config file never holds secrets.
+4. Model credentials (anthropic provider): run `ant auth login`, or save a key with the desktop UI (Provider screen → Windows Credential Manager), or set `ANTHROPIC_API_KEY` in the environment that starts the gateway (it takes priority). Then run `uv sync --extra anthropic` in `worker/` and set `worker.command` to `worker/.venv/...python`. The config file never holds secrets.
 
 ## Run
 
-Foreground only (no service install yet):
+The desktop UI (`python scripts/dev.py ui`, see [UI.md](UI.md)) can do all of this with buttons. From a terminal it runs in the foreground only (no service install yet):
 
 ```
 clawcore run --config config/clawcore.toml
@@ -24,7 +24,7 @@ Ctrl+C stops it gracefully: `shutdown` goes to both children, they get 5 s, then
 3. The command prints your own chat ID (`wa:<number>@s.whatsapp.net`). Add it, and any other chat you want, to `gateway.allowed_chats`.
 4. Start `clawcore run`. The session is stored in `<data_dir>/bridge/whatsmeow.db` and reused on restart.
 
-To unlink: remove the device from WhatsApp's Linked devices list, then delete `<data_dir>/bridge/`. If WhatsApp logs the session out, the logs show `whatsapp_logged_out` / `bridge_status: logged_out`; run `clawcore pair` again.
+To unlink: `clawcore unpair --config …` (stop ClawCore first). It logs the device out on WhatsApp's side and deletes the local session; if WhatsApp can't be reached, it deletes the local session and tells you to remove the device on the phone. `clawcore link-status` prints `{"linked": …, "account": …}`. `pair`, `unpair` and `link-status` refuse to run while ClawCore is running, because the session database has a single owner. If WhatsApp logs the session out, the logs show `whatsapp_logged_out` / `bridge_status: logged_out`; run `clawcore pair` again.
 
 ### Manual pairing test checklist (use a test account)
 

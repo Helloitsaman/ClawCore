@@ -40,6 +40,9 @@ func main() {
 	maxMedia := flag.Int64("max-media-bytes", 20<<20, "largest media download accepted")
 	allow := flag.String("allow", "", "comma-separated chat IDs whose media may be downloaded")
 	pair := flag.Bool("pair", false, "interactive WhatsApp pairing (QR on stderr), then exit")
+	events := flag.Bool("events", false, "with --pair: QR and result as NDJSON on stdout instead of a terminal QR")
+	unpair := flag.Bool("unpair", false, "log out the linked WhatsApp account, delete the session, then exit")
+	linkStatus := flag.Bool("link-status", false, "print {linked, account} as JSON, then exit")
 	flag.Parse()
 
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("component", "bridge"))
@@ -52,9 +55,22 @@ func main() {
 			opts.Allow[c] = true
 		}
 	}
-	if *pair {
-		if err := runPairing(opts); err != nil {
-			slog.Error("pairing_failed", "error", err.Error())
+	var task func(Options) error // one-shot WhatsApp session tasks
+	switch {
+	case *pair:
+		task = func(o Options) error { return runPairing(o, *events) }
+	case *unpair:
+		task = runUnpair
+	case *linkStatus:
+		task = runLinkStatus
+	}
+	if task != nil {
+		if opts.DataDir == "" {
+			slog.Error("missing_flags", "hint", "--data-dir is required")
+			os.Exit(2)
+		}
+		if err := task(opts); err != nil {
+			slog.Error("session_task_failed", "error", err.Error())
 			os.Exit(1)
 		}
 		return

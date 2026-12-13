@@ -37,6 +37,16 @@ The `pending→approved` transition is an atomic compare-and-set that checks cha
 
 **D13. WhatsApp via whatsmeow is unofficial.** It is a reverse-engineered multi-device client, not the WhatsApp Business Platform. It can break when WhatsApp changes its protocol, and Meta may restrict accounts that use it. Pairing is an explicit operator step (`clawcore pair`); the default and test path is the simulator. Use a test account first.
 
+**D14. Desktop UI: Tkinter, standard library only.** It ships with Python on Windows, has no build step, and adds no dependency or web runtime. It can draw the pixel-art accents on a canvas. Tauri or egui would add a Node/WebView or Rust GUI toolchain for little gain. Accessibility trade-off: keyboard use and focus are good, but screen-reader support in Tk is weak.
+
+**D15. UI ↔ daemon over the gateway's own stdio (`run --control`).** It needs no socket, named pipe, port or auth tokens, because only the parent process holds the pipe handles. This matches the existing child-process NDJSON model, and the daemon does not depend on the UI. Trade-off: the UI only controls a gateway it started itself. A gateway started from a terminal is detected through the data-dir lock and reported, not controlled. A persistent background service with a UI attaching to it would need an authenticated, ACL-restricted named pipe; that is deferred with packaging.
+
+**D16. API key in Windows Credential Manager.** It is a generic credential for the current user, read by the worker at startup (environment variable first, `ant auth login` profile last). It is written via `advapi32` with no extra dependency. Keys never go into TOML, logs, diagnostics or argv; the key check gets the key over stdin. Other OS stores are not done yet; those platforms use the environment variable or `ant auth login`.
+
+**D17. One owner for the WhatsApp session, also while pairing.** `pair`, `unpair` and `link-status` take the same data-dir lock as `run`. To show the linked account while running, the bridge reports it in `bridge.status connected` instead of a second process opening the session DB. Pairing before any chat is allowed uses a throwaway config with a placeholder allowlist entry that can never match a real chat (the gateway rejects an empty allowlist); the config is deleted afterwards.
+
+**D18. `check-config` validates the worker section too.** The gateway runs the worker with `--check-config`, so models, efforts and tool names are checked by the code that uses them, not duplicated in the UI.
+
 ## Threat assumptions
 
 - **In scope:**
@@ -47,4 +57,5 @@ The `pending→approved` transition is an atomic compare-and-set that checks cha
   - path traversal and symlink escape in media handling;
   - leaking content or secrets to logs.
 - **Out of scope:** a compromised worker or any local process running as the same OS user. Such a process can read the worker's credentials and databases directly; the gateway's gate prevents *accidental* execution, not a malicious local process. Keep write credentials narrow. For stronger isolation, put real write operations behind a separately restricted broker or OS account (future work).
+- The desktop UI is a local, same-user process. It can start and stop the daemon and edit the config file, which the same user could do anyway. It cannot approve actions, enable unregistered tools or bypass the allowlist: those decisions stay in the gateway and worker.
 - No shell tool exists. Any future file tool must be rooted at configured directories with canonicalization (the media helpers already follow this pattern).

@@ -253,3 +253,24 @@ if __name__ == "__main__":
 
 
 _ = ProviderError  # imported for readers: provider errors carry user-safe text
+
+
+class SecretStoreTests(unittest.TestCase):
+    def test_key_source_precedence(self):
+        from unittest import mock
+
+        from clawcore_worker import secretstore as s
+
+        with (
+            mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "sk-ant-env"}),
+            mock.patch.object(s, "get") as get,
+        ):
+            self.assertEqual(s.anthropic_key(), ("sk-ant-env", "environment"))
+            get.assert_not_called()
+        with mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": ""}):
+            with mock.patch.object(s, "get", return_value="sk-ant-stored"):
+                self.assertEqual(s.anthropic_key(), ("sk-ant-stored", "credential_store"))
+            with mock.patch.object(s, "get", side_effect=s.SecretStoreError("x")):
+                self.assertEqual(s.anthropic_key(), (None, "profile"))  # fail to the SDK's own lookup
+            with mock.patch.object(s, "get", return_value=None):
+                self.assertEqual(s.anthropic_key(), (None, "profile"))
